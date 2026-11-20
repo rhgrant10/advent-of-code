@@ -110,19 +110,18 @@ func parse2(filename string) (problems []Problem) {
 		panic(err)
 	}
 
+	var length int
 	var byteGrid [][]byte
 	for byteRow := range bytes.SplitSeq(data, []byte("\n")) {
-		if len(byteRow) > 0 {
-			byteGrid = append(byteGrid, byteRow)
+		if len(byteRow) == 0 {
+			continue
+		}
+		byteGrid = append(byteGrid, byteRow)
+		if length < len(byteRow) {
+			length = len(byteRow)
 		}
 	}
 
-	length := 0
-	for _, row := range byteGrid {
-		if length < len(row) {
-			length = len(row)
-		}
-	}
 	for r := range byteGrid {
 		for length > len(byteGrid[r]) {
 			byteGrid[r] = append(byteGrid[r], ' ')
