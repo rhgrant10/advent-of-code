@@ -11,6 +11,7 @@ import (
 	"strings"
 )
 
+// region Coord
 type Coord struct {
 	R, C int
 }
@@ -34,6 +35,9 @@ var dirs = []Coord{
 	{0, 1},
 }
 
+// endregion Coord
+
+// region Queue
 type node[T any] struct {
 	item T
 	next *node[T]
@@ -66,6 +70,9 @@ func (q *Queue[T]) Put(item T) {
 	q.tail = node
 }
 
+// endregion Queue
+
+// region Priority Queue
 type queueState struct {
 	coords []Coord
 	level  int
@@ -77,7 +84,6 @@ type item struct {
 	priority int
 }
 
-// region Priority Queue
 type PriorityQueue []*item
 
 func (pq PriorityQueue) Len() int {
@@ -113,6 +119,25 @@ func (pq *PriorityQueue) Pop() any {
 
 // endregion Priority Queue
 
+// region Common Helpers
+func find(target byte, grid [][]byte) []Coord {
+	results := []Coord{}
+	for r, row := range grid {
+		for c, cell := range row {
+			if cell == target {
+				results = append(results, Coord{r, c})
+			}
+		}
+	}
+	slices.SortFunc(results, func(a, b Coord) int {
+		return cmp.Compare(a.C, b.C)
+	})
+	return results
+}
+
+// endregion Common Helpers
+
+// region Part 1 Helpers
 func navigateToShelter(start Coord, grid [][]byte) (int, error) {
 	q := Queue[Coord]{}
 	q.Put(start)
@@ -144,36 +169,9 @@ func navigateToShelter(start Coord, grid [][]byte) (int, error) {
 	return 0, fmt.Errorf("could not find shelter")
 }
 
-func find(target byte, grid [][]byte) []Coord {
-	results := []Coord{}
-	for r, row := range grid {
-		for c, cell := range row {
-			if cell == target {
-				results = append(results, Coord{r, c})
-			}
-		}
-	}
-	slices.SortFunc(results, func(a, b Coord) int {
-		return cmp.Compare(a.C, b.C)
-	})
-	return results
-}
-
-func findStarts(grid [][]byte) []Coord {
-	starts := []Coord{}
-	for r, row := range grid {
-		for c, cell := range row {
-			if cell == '@' {
-				starts = append(starts, Coord{r, c})
-			}
-		}
-	}
-	return starts
-}
-
 func placeRobots(grid [][]byte) int {
 	count := 0
-	for _, robot := range findStarts(grid) {
+	for _, robot := range find('@', grid) {
 		moves, err := navigateToShelter(robot, grid)
 		if err != nil {
 			panic(err)
@@ -183,6 +181,9 @@ func placeRobots(grid [][]byte) int {
 	return count
 }
 
+// endregion Part 1 Helpers
+
+// region Part 2 Helpers
 func makeVisitKey(coords []Coord) string {
 	sb := strings.Builder{}
 	for _, coord := range coords {
@@ -202,6 +203,10 @@ func calculateCost(sources []Coord, destinations []Coord) int {
 	return maxCost
 }
 
+// use A-Star to navigate all robots to the goals
+// the state we need to track for visitation is the combined
+// position of all robots, so we use a custom key for it, and
+// the cost function is max distance to the goals
 func placeRobotsAtOnce(grid [][]byte) (int, error) {
 	q := PriorityQueue{}
 	heap.Init(&q)
@@ -252,6 +257,8 @@ func placeRobotsAtOnce(grid [][]byte) (int, error) {
 	}
 	return 0, fmt.Errorf("could not place all robots")
 }
+
+// endregion Part 2 Helpers
 
 func part1(grids [][][]byte) {
 	instructionCounts := []int{}
