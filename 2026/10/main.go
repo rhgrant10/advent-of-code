@@ -2,8 +2,12 @@ package main
 
 import (
 	"bytes"
+	"cmp"
+	"container/heap"
 	"fmt"
+	"math"
 	"os"
+	"slices"
 	"strings"
 )
 
@@ -62,9 +66,52 @@ func (q *Queue[T]) Put(item T) {
 	q.tail = node
 }
 
-type GridVec struct {
-	Pos, Dir Coord
+type queueState struct {
+	coords []Coord
+	level  int
 }
+
+type item struct {
+	value    queueState
+	index    int
+	priority int
+}
+
+// region Priority Queue
+type PriorityQueue []*item
+
+func (pq PriorityQueue) Len() int {
+	return len(pq)
+}
+
+func (pq PriorityQueue) Less(i, j int) bool {
+	return pq[i].priority < pq[j].priority
+}
+
+func (pq PriorityQueue) Swap(i, j int) {
+	pq[i], pq[j] = pq[j], pq[i]
+	pq[i].index = i
+	pq[j].index = j
+}
+
+func (pq *PriorityQueue) Push(x any) {
+	n := len(*pq)
+	item := x.(*item)
+	item.index = n
+	*pq = append(*pq, item)
+}
+
+func (pq *PriorityQueue) Pop() any {
+	old := *pq
+	n := len(old)
+	item := old[n-1]
+	old[n-1] = nil
+	item.index = -1
+	*pq = old[0 : n-1]
+	return item
+}
+
+// endregion Priority Queue
 
 func navigateToShelter(start Coord, grid [][]byte) (int, error) {
 	q := Queue[Coord]{}
@@ -97,6 +144,21 @@ func navigateToShelter(start Coord, grid [][]byte) (int, error) {
 	return 0, fmt.Errorf("could not find shelter")
 }
 
+func find(target byte, grid [][]byte) []Coord {
+	results := []Coord{}
+	for r, row := range grid {
+		for c, cell := range row {
+			if cell == target {
+				results = append(results, Coord{r, c})
+			}
+		}
+	}
+	slices.SortFunc(results, func(a, b Coord) int {
+		return cmp.Compare(a.C, b.C)
+	})
+	return results
+}
+
 func findStarts(grid [][]byte) []Coord {
 	starts := []Coord{}
 	for r, row := range grid {
@@ -124,51 +186,69 @@ func placeRobots(grid [][]byte) int {
 func makeVisitKey(coords []Coord) string {
 	sb := strings.Builder{}
 	for _, coord := range coords {
-		sb.WriteString(fmt.Sprintf("%v", coord))
+		fmt.Fprintf(&sb, "%v", coord)
 	}
 	return sb.String()
 }
 
+func calculateCost(sources []Coord, destinations []Coord) int {
+	maxCost := 0
+	for i := range sources {
+		dr := math.Abs(float64(destinations[i].R - sources[i].R))
+		dc := math.Abs(float64(destinations[i].C - sources[i].C))
+		cost := int(dr + dc)
+		maxCost = max(cost, maxCost)
+	}
+	return maxCost
+}
+
 func placeRobotsAtOnce(grid [][]byte) (int, error) {
-	q := Queue[[]Coord]{}
-	q.Put(findStarts(grid))
-	level := 0
-	width := 1
+	q := PriorityQueue{}
+	heap.Init(&q)
+	starts := find('@', grid)
+	goals := find('S', grid)
+	heap.Push(&q, &item{
+		value: queueState{
+			coords: starts,
+			level:  0,
+		},
+		priority: calculateCost(starts, goals),
+	})
 	visited := make(map[string]struct{})
-	for !q.IsEmpty() {
-		newWidth := 0
-		for range width {
-			currs := q.Get()
-			visited[makeVisitKey(currs)] = struct{}{}
-			all := true
-			for _, curr := range currs {
-				if curr.On(grid) != 'S' {
-					all = false
-					break
-				}
-			}
-			if all {
-				return level, nil
-			}
-			for _, d := range dirs {
-				nexts := make([]Coord, len(currs))
-				for i, curr := range currs {
-					next := curr
-					moved := curr.MoveBy(d)
-					if moved.IsOn(grid) && moved.On(grid) != '#' {
-						next = moved
-					}
-					nexts[i] = next
-				}
-				visitKey := makeVisitKey(nexts)
-				if _, ok := visited[visitKey]; !ok {
-					q.Put(nexts)
-					newWidth++
-				}
+	for q.Len() > 0 {
+		state := heap.Pop(&q).(*item).value
+		visited[makeVisitKey(state.coords)] = struct{}{}
+		all := true
+		for _, curr := range state.coords {
+			if curr.On(grid) != 'S' {
+				all = false
+				break
 			}
 		}
-		level++
-		width = newWidth
+		if all {
+			return state.level, nil
+		}
+		for _, d := range dirs {
+			nexts := make([]Coord, len(state.coords))
+			for i, curr := range state.coords {
+				next := curr
+				moved := curr.MoveBy(d)
+				if moved.IsOn(grid) && moved.On(grid) != '#' {
+					next = moved
+				}
+				nexts[i] = next
+			}
+			visitKey := makeVisitKey(nexts)
+			if _, ok := visited[visitKey]; !ok {
+				heap.Push(&q, &item{
+					value: queueState{
+						coords: nexts,
+						level:  state.level + 1,
+					},
+					priority: state.level + calculateCost(nexts, goals),
+				})
+			}
+		}
 	}
 	return 0, fmt.Errorf("could not place all robots")
 }
